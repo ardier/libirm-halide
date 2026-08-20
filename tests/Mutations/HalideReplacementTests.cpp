@@ -26,12 +26,20 @@
 
 using namespace irm;
 
-/// Real Itanium-mangled names for Halide::operator+/-(const Expr &, const Expr &).
-/// Verified against clang++-14 output on a Halide generator TU, see
+/// Real Itanium-mangled names for Halide::operator+/-/*(Expr, Expr), extracted
+/// from clang++-14 output on the benchmark generator TUs. Note Expr is passed
+/// BY VALUE (NS_4ExprE), not by const reference. See
 /// mull-ps/docs/halide-mangled-names.md.
-static const char *kHalideAdd = "_ZN6HalideplERKNS_4ExprES2_";
-static const char *kHalideSub = "_ZN6HalidemiERKNS_4ExprES2_";
-static const char *kHalideMul = "_ZN6HalidemlERKNS_4ExprES2_";
+static const char *kHalideAdd = "_ZN6HalideplENS_4ExprES0_";
+static const char *kHalideSub = "_ZN6HalidemiENS_4ExprES0_";
+static const char *kHalideMul = "_ZN6HalidemlENS_4ExprES0_";
+static const char *kHalideDiv = "_ZN6HalidedvENS_4ExprES0_";
+
+/// Schedule directives: same signature across all three, but the mangled token
+/// carries an Itanium length prefix (9vectorize / 6unroll / 8parallel), so the
+/// rewrite changes the length of the name.
+static const char *kFuncVectorize = "_ZN6Halide4Func9vectorizeERKNS_9VarOrRVarE";
+static const char *kFuncUnroll = "_ZN6Halide4Func6unrollERKNS_9VarOrRVarE";
 
 namespace {
 
@@ -224,7 +232,22 @@ TEST(HalideReplacement, mutatePreservesSurroundingMangling) {
   Halide_MulToDiv mutator;
   mutator.mutate(call);
 
-  ASSERT_EQ(calleeName(call), "_ZN6HalidedvERKNS_4ExprES2_");
+  ASSERT_EQ(calleeName(call), kHalideDiv);
+}
+
+/// The schedule-directive operators planned for this mechanism swap tokens of
+/// differing length (9vectorize -> 6unroll), so the rewrite must not assume the
+/// replacement preserves the name's length.
+TEST(HalideReplacement, mutateHandlesLengthChangingReplacement) {
+  HalideIRFixture f;
+  auto *vectorize = f.declare(kFuncVectorize);
+  auto *call = f.makeCall(vectorize);
+
+  HalideReplacement mutator({ { "4Func9vectorize", "4Func6unroll" } });
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kFuncUnroll);
 }
 
 /// A long operand list makes the printed instruction text much longer than the
