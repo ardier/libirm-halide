@@ -4,6 +4,7 @@ set (SOURCES
   CmpInstPredicateReplacement.cpp
   ConstantReplacement.cpp
   ConstValueConstructor.cpp
+  HalideReplacement.cpp
   IntrinsicReplacement.cpp
   NegateTrunkReplacement.cpp
   NegateXORReplacement.cpp
