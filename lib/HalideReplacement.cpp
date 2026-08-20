@@ -15,74 +15,117 @@
 //
 
 #include "irm/Mutations/HalideReplacement.h"
-#include <iostream>
-#include <llvm/IR/DebugInfoMetadata.h>
+#include <cassert>
+#include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
-#include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instruction.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
-#include <llvm/Support/raw_ostream.h>
 #include <string>
-#include <iostream>
+
 using namespace irm;
-using std::cout;
-using std::endl;
+
+/// Halide's operator overloads are matched by their Itanium-mangled names: the
+/// mangling of an operator is a fixed two-letter token (pl/mi/ml/dv) embedded
+/// in an otherwise identical name, so swapping that token yields the mangled
+/// name of the sibling operator with the same signature.
+///
+/// Both the match and the rewrite must run against the mangled name itself.
+/// An earlier revision searched the *printed* IR instruction and then applied
+/// the resulting offset to the mangled name; the two coordinate spaces are
+/// unrelated, so the rewrite either produced a name no module contains (the
+/// mutation was then silently dropped) or ran past the end of the mangled name
+/// and threw std::out_of_range.
+static bool findMapping(llvm::StringRef functionName,
+                        const std::vector<std::pair<std::string, std::string>> &mappings,
+                        std::string &newFunctionName) {
+  for (const auto &mapping : mappings) {
+    const size_t pos = functionName.find(mapping.first);
+    if (pos == llvm::StringRef::npos) {
+      continue;
+    }
+    newFunctionName = functionName.str();
+    newFunctionName.replace(pos, mapping.first.length(), mapping.second);
+    return newFunctionName != functionName;
+  }
+  return false;
+}
+
+/// Returns the direct callee of any call-like instruction, or nullptr.
+///
+/// llvm::CallBase covers both CallInst and InvokeInst. Whether a Halide API
+/// call is emitted as `call` or `invoke` depends on whether a destructible
+/// temporary happens to be live at the call site under the Itanium ABI, not on
+/// any try/catch in the generator source, so matching only InvokeInst (as an
+/// earlier revision did) silently skips a signature-dependent fraction of call
+/// sites -- and all of them when the subject is built -fno-exceptions.
+static llvm::Function *directCallee(llvm::Instruction *instruction) {
+  auto *call = llvm::dyn_cast<llvm::CallBase>(instruction);
+  if (call == nullptr) {
+    return nullptr;
+  }
+  /// Null for indirect calls and for calls through a bitcast constant expr.
+  return call->getCalledFunction();
+}
 
 HalideReplacement::HalideReplacement(std::vector<std::pair<std::string, std::string>> mappings)
     : mappings(std::move(mappings)) {}
 
 bool HalideReplacement::canMutate(llvm::Instruction *instruction) {
-    assert(instruction);
-    std::string instructionStr;
-    llvm::raw_string_ostream rso(instructionStr);
-    instruction->print(rso);
-    rso.flush();
+  assert(instruction);
 
-    // Iterate through all mappings to see if any function prefix matches the instruction string.
-    for (const auto& mapping : mappings) {
-        if (instructionStr.find(mapping.first) != std::string::npos) {
-            return true; // Found a match, can mutate
-        }
-    }
-    return false; // No matches found
+  llvm::Function *callee = directCallee(instruction);
+  if (callee == nullptr) {
+    return false;
+  }
+
+  std::string newFunctionName;
+  return findMapping(callee->getName(), mappings, newFunctionName);
 }
 
 void HalideReplacement::mutate(llvm::Instruction *instruction) {
-    assert(instruction);
+  assert(instruction);
 
-    // This example mutation logic might need to be significantly updated depending on your needs
-    // Particularly since you now have multiple possible replacements
+  auto *call = llvm::dyn_cast<llvm::CallBase>(instruction);
+  if (call == nullptr) {
+    return;
+  }
+  llvm::Function *callee = call->getCalledFunction();
+  if (callee == nullptr) {
+    return;
+  }
 
-    // Attempting a simplistic approach: replace the first match found
-    for (const auto& mapping : mappings) {
-        std::string instructionStr;
-        llvm::raw_string_ostream rso(instructionStr);
-        instruction->print(rso);
-        rso.flush();
+  std::string newFunctionName;
+  if (!findMapping(callee->getName(), mappings, newFunctionName)) {
+    return;
+  }
 
-        size_t pos = instructionStr.find(mapping.first);
-        if (pos != std::string::npos) {
-            // Logic to replace instruction based on the specific mapping found
-            // This is highly dependent on what the mutation entails and the specifics of your use case
-            // For example, changing function calls, operands, etc., requires detailed LLVM IR manipulation
-            // Below is a very simplified and likely incorrect example just to illustrate handling the found mapping
+  llvm::Module *module = callee->getParent();
+  if (module == nullptr) {
+    return;
+  }
 
-            // Get invoke instruction (if it's indeed an invoke instruction; similar checks needed for other types)
-            if (llvm::InvokeInst *invokeInst = llvm::dyn_cast<llvm::InvokeInst>(instruction)) {
-                llvm::Function *function = invokeInst->getCalledFunction();
-                if (function) {
-                    std::string functionName = function->getName().str();
-                    std::string newFunctionName = functionName.replace(pos, mapping.first.length(), mapping.second);
+  llvm::FunctionType *calleeType = callee->getFunctionType();
 
-                    llvm::Module *module = function->getParent();
-                    llvm::Function *newFunction = module->getFunction(newFunctionName);
-                    if (newFunction) {
-                        invokeInst->setCalledFunction(newFunction);
-                    }
-                }
-            }
-            break; // Assuming only one mutation per instruction for this example
-        }
-    }
+  /// The sibling operator is frequently absent: a translation unit that only
+  /// ever writes `a + b` never references Halide's operator-, so there is
+  /// nothing in the module to redirect to. Declaring it is sound -- the two
+  /// overloads share a signature by construction, and the definition is
+  /// resolved from libHalide at link time.
+  llvm::Function *newFunction = module->getFunction(newFunctionName);
+  if (newFunction == nullptr) {
+    llvm::FunctionCallee inserted = module->getOrInsertFunction(newFunctionName, calleeType);
+    newFunction = llvm::dyn_cast<llvm::Function>(inserted.getCallee());
+  }
+  if (newFunction == nullptr) {
+    return;
+  }
+
+  /// CallBase::setCalledFunction asserts that the return type is unchanged, so
+  /// a name collision against an unrelated symbol must not be substituted.
+  if (newFunction->getFunctionType() != calleeType) {
+    return;
+  }
+
+  call->setCalledFunction(newFunction);
 }
