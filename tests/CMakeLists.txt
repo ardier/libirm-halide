@@ -4,6 +4,7 @@ set (SOURCES
   Mutations/CallReplacementTests.cpp
   Mutations/CmpInstPredicateReplacementTests.cpp
   Mutations/ConstantReplacementTests.cpp
+  Mutations/HalideReplacementTests.cpp
   Mutations/InstrinsicReplacementTests.cpp
   Mutations/NegateTruncReplacementTests.cpp
   Mutations/NegateXORReplacementTests.cpp
