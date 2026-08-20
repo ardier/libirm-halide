@@ -552,3 +552,157 @@ TEST(HalideReplacement, stillDeclaresSiblingOfExternalCallee) {
   ASSERT_EQ(calleeName(call), kHalideSub);
   ASSERT_NE(f.module.getFunction(kHalideSub), nullptr);
 }
+
+// ---------------------------------------------------------------------------
+// Generated operators (HalideOperators.def)
+// ---------------------------------------------------------------------------
+
+TEST(HalideGeneratedOperators, relationalSwapOnExprExpr) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalideltENS_4ExprES0_"));
+
+  Halide_lt_to_ge mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6HalidegeENS_4ExprES0_");
+}
+
+/// Halide is not uniformly overloaded across relational operators: operator<
+/// takes (Expr, int) by value while operator>= takes (Expr const &, int). A
+/// token-level swap would name _ZN6HalidegeENS_4ExprEi, which does not exist;
+/// getOrInsertFunction would then declare it and the linker -- matching on name
+/// alone -- would bind the call to the real const& overload, passing a
+/// by-value Expr under the wrong ABI. The mapping table simply omits that pair.
+TEST(HalideGeneratedOperators, relationalSwapSkipsAsymmetricOverload) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalideltENS_4ExprEi"));
+
+  Halide_lt_to_ge mutator;
+  ASSERT_FALSE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6HalideltENS_4ExprEi");
+  ASSERT_EQ(f.module.getFunction("_ZN6HalidegeENS_4ExprEi"), nullptr);
+}
+
+/// ...but where both sides do have the overload, the mixed form is swapped.
+TEST(HalideGeneratedOperators, relationalSwapCoversMixedFormWhenSymmetric) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalideltENS_4ExprEi"));
+
+  Halide_lt_to_le mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6HalideleENS_4ExprEi");
+}
+
+/// operator<< has eleven std::ostream overloads; operator>> has none. Swapping
+/// on the bare token would rewrite a stream insertion into a symbol that does
+/// not exist anywhere.
+TEST(HalideGeneratedOperators, shiftSwapLeavesOstreamOverloadsAlone) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalidelsERSoRKNS_4TypeE"));
+
+  Halide_lshift_to_rshift mutator;
+  ASSERT_FALSE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6HalidelsERSoRKNS_4TypeE");
+  ASSERT_EQ(f.module.getFunction("_ZN6HalidersERSoRKNS_4TypeE"), nullptr);
+}
+
+TEST(HalideGeneratedOperators, shiftSwapStillCoversExprOverloads) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalidelsENS_4ExprES0_"));
+
+  Halide_lshift_to_rshift mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6HalidersENS_4ExprES0_");
+}
+
+/// The previous hand-written add_assign operator was dead and malformed: its
+/// mapping "_ZN6Halide7FuncRefpLE" -> "_ZN6Halide7FuncRefmI" dropped the E that
+/// terminates the nested name, yielding _ZN6Halide7FuncRefmINS_4ExprE. That
+/// symbol does not exist -- the real one is _ZN6Halide7FuncRefmIENS_4ExprE --
+/// so it would have produced an undefined reference. Two of its other four
+/// mappings named float16_t overloads libHalide does not define at all, and one
+/// used the opcode "pI", which is not valid Itanium for +=.
+TEST(HalideGeneratedOperators, compoundAssignProducesTheRealMangledName) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6Halide7FuncRefpLENS_4ExprE"));
+
+  Halide_add_assign_to_sub_assign mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6Halide7FuncRefmIENS_4ExprE");
+  ASSERT_EQ(f.module.getFunction("_ZN6Halide7FuncRefmINS_4ExprE"), nullptr)
+      << "the E-dropping form from the old mapping must never be produced";
+}
+
+TEST(HalideGeneratedOperators, compoundAssignCoversFreeFunctionForm) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalidemLERNS_4ExprES0_"));
+
+  Halide_mul_assign_to_div_assign mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6HalidedVERNS_4ExprES0_");
+}
+
+/// min/max are plain functions rather than operators, so the swapped token is
+/// a length-prefixed name; both are exactly three characters here, but the
+/// rewrite must not depend on that.
+TEST(HalideGeneratedOperators, minMaxSwap) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6Halide3minENS_4ExprES0_"));
+
+  Halide_min_to_max mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), "_ZN6Halide3maxENS_4ExprES0_");
+}
+
+/// operator!, unary operator- and operator~ all have the signature Expr(Expr),
+/// so all six orderings are valid same-signature swaps.
+TEST(HalideGeneratedOperators, unaryOperatorsAreMutuallyInterchangeable) {
+  struct Case {
+    const char *from;
+    const char *to;
+  } cases[] = {
+    { "_ZN6HalidentENS_4ExprE", "_ZN6HalidengENS_4ExprE" },
+    { "_ZN6HalidengENS_4ExprE", "_ZN6HalidecoENS_4ExprE" },
+    { "_ZN6HalidecoENS_4ExprE", "_ZN6HalidentENS_4ExprE" },
+  };
+  int i = 0;
+  for (const auto &c : cases) {
+    HalideIRFixture f;
+    auto *call = f.makeCall(f.declare(c.from));
+    if (i == 0) {
+      Halide_not_to_negate m;
+      m.mutate(call);
+    } else if (i == 1) {
+      Halide_negate_to_bitwise_not m;
+      m.mutate(call);
+    } else {
+      Halide_bitwise_not_to_not m;
+      m.mutate(call);
+    }
+    ASSERT_EQ(calleeName(call), c.to) << c.from;
+    i++;
+  }
+}
+
+/// Cross-family independence: a relational mutator must ignore an arithmetic
+/// callee even though both are two-letter tokens after _ZN6Halide.
+TEST(HalideGeneratedOperators, doesNotMatchUnrelatedOperatorFamily) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare("_ZN6HalideplENS_4ExprES0_"));
+
+  Halide_eq_to_ne mutator;
+  ASSERT_FALSE(mutator.canMutate(call));
+}
