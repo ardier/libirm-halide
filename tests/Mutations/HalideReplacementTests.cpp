@@ -40,6 +40,27 @@ static const char *kHalideDiv = "_ZN6HalidedvENS_4ExprES0_";
 /// rewrite changes the length of the name.
 static const char *kFuncVectorize = "_ZN6Halide4Func9vectorizeERKNS_9VarOrRVarE";
 static const char *kFuncUnroll = "_ZN6Halide4Func6unrollERKNS_9VarOrRVarE";
+static const char *kFuncParallel = "_ZN6Halide4Func8parallelERKNS_9VarOrRVarE";
+static const char *kStageVectorize = "_ZN6Halide5Stage9vectorizeERKNS_9VarOrRVarE";
+static const char *kStageUnroll = "_ZN6Halide5Stage6unrollERKNS_9VarOrRVarE";
+
+/// 3-argument forms: (VarOrRVar const &, Expr const &, TailStrategy)
+static const char *kFuncVectorize3 =
+    "_ZN6Halide4Func9vectorizeERKNS_9VarOrRVarERKNS_4ExprENS_12TailStrategyE";
+static const char *kFuncUnroll3 =
+    "_ZN6Halide4Func6unrollERKNS_9VarOrRVarERKNS_4ExprENS_12TailStrategyE";
+static const char *kStageParallel3 =
+    "_ZN6Halide5Stage8parallelERKNS_9VarOrRVarERKNS_4ExprENS_12TailStrategyE";
+static const char *kStageVectorize3 =
+    "_ZN6Halide5Stage9vectorizeERKNS_9VarOrRVarERKNS_4ExprENS_12TailStrategyE";
+
+/// compute_at / store_at, all three parameter lists
+static const char *kComputeAtLoopLevel = "_ZN6Halide4Func10compute_atENS_9LoopLevelE";
+static const char *kStoreAtLoopLevel = "_ZN6Halide4Func8store_atENS_9LoopLevelE";
+static const char *kComputeAtVar = "_ZN6Halide4Func10compute_atERKS0_RKNS_3VarE";
+static const char *kStoreAtVar = "_ZN6Halide4Func8store_atERKS0_RKNS_3VarE";
+static const char *kComputeAtRVar = "_ZN6Halide4Func10compute_atERKS0_RKNS_4RVarE";
+static const char *kStoreAtRVar = "_ZN6Halide4Func8store_atERKS0_RKNS_4RVarE";
 
 namespace {
 
@@ -276,4 +297,165 @@ TEST(HalideReplacement, mutateIsIndependentOfPrintedInstructionLength) {
   mutator.mutate(call);
 
   ASSERT_EQ(calleeName(call), kHalideSub);
+}
+
+
+// ---------------------------------------------------------------------------
+// Schedule-directive swaps
+// ---------------------------------------------------------------------------
+
+/// One mapping must cover all four overloads of a directive: {Func, Stage} x
+/// {1-arg, 3-arg}. The 3-arg mangled name continues past the matched prefix,
+/// and that tail must survive the rewrite verbatim.
+TEST(HalideScheduleReplacement, vectorizeToUnrollCoversAllFourOverloads) {
+  struct Case {
+    const char *from;
+    const char *to;
+  } cases[] = {
+    { kFuncVectorize, kFuncUnroll },
+    { kFuncVectorize3, kFuncUnroll3 },
+    { kStageVectorize, kStageUnroll },
+    { kStageVectorize3, "_ZN6Halide5Stage6unrollERKNS_9VarOrRVarERKNS_4ExprENS_12TailStrategyE" },
+  };
+
+  for (const auto &c : cases) {
+    HalideIRFixture f;
+    auto *call = f.makeCall(f.declare(c.from));
+
+    Halide_vectorize_to_unroll mutator;
+    ASSERT_TRUE(mutator.canMutate(call)) << c.from;
+    mutator.mutate(call);
+    ASSERT_EQ(calleeName(call), c.to) << c.from;
+  }
+}
+
+/// The class token must never be rewritten: Func:: and Stage:: overloads have
+/// different FunctionTypes, so crossing them would be a miscompile.
+TEST(HalideScheduleReplacement, preservesFuncStageDistinction) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kStageVectorize));
+
+  Halide_vectorize_to_unroll mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kStageUnroll);
+  ASSERT_NE(calleeName(call), kFuncUnroll);
+}
+
+TEST(HalideScheduleReplacement, unrollToParallel) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kFuncUnroll));
+
+  Halide_unroll_to_parallel mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kFuncParallel);
+}
+
+TEST(HalideScheduleReplacement, parallelToVectorizeThreeArgStage) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kStageParallel3));
+
+  Halide_parallel_to_vectorize mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kStageVectorize3);
+}
+
+/// The directives are the reason the rewrite must not assume a fixed length:
+/// 9vectorize -> 6unroll shortens the name, 6unroll -> 8parallel lengthens it.
+TEST(HalideScheduleReplacement, roundTripsThroughDifferingTokenLengths) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kFuncVectorize));
+
+  Halide_vectorize_to_unroll toUnroll;
+  toUnroll.mutate(call);
+  ASSERT_EQ(calleeName(call), kFuncUnroll);
+
+  Halide_unroll_to_parallel toParallel;
+  toParallel.mutate(call);
+  ASSERT_EQ(calleeName(call), kFuncParallel);
+
+  Halide_parallel_to_vectorize toVectorize;
+  toVectorize.mutate(call);
+  ASSERT_EQ(calleeName(call), kFuncVectorize);
+}
+
+TEST(HalideScheduleReplacement, doesNotMatchUnrelatedDirective) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kFuncUnroll));
+
+  Halide_vectorize_to_parallel mutator;
+  ASSERT_FALSE(mutator.canMutate(call));
+  mutator.mutate(call);
+  ASSERT_EQ(calleeName(call), kFuncUnroll);
+}
+
+/// Halide declares vectorize/unroll/parallel for every {class, arity}
+/// combination, so a directive swap can always be resolved -- but usually only
+/// after getOrInsertFunction declares it, since a generator rarely calls all
+/// three on the same class.
+TEST(HalideScheduleReplacement, declaresAbsentDirective) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kFuncVectorize));
+  ASSERT_EQ(f.module.getFunction(kFuncParallel), nullptr);
+
+  Halide_vectorize_to_parallel mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kFuncParallel);
+  ASSERT_NE(f.module.getFunction(kFuncParallel), nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// compute_at / store_at
+// ---------------------------------------------------------------------------
+
+/// Halide defines compute_at and store_at over the same three parameter lists,
+/// so matching on the class and method tokens alone never synthesises a name
+/// that libHalide does not define.
+TEST(HalideScheduleReplacement, computeAtToStoreAtCoversAllThreeOverloads) {
+  struct Case {
+    const char *from;
+    const char *to;
+  } cases[] = {
+    { kComputeAtLoopLevel, kStoreAtLoopLevel },
+    { kComputeAtVar, kStoreAtVar },
+    { kComputeAtRVar, kStoreAtRVar },
+  };
+
+  for (const auto &c : cases) {
+    HalideIRFixture f;
+    auto *call = f.makeCall(f.declare(c.from));
+
+    Halide_compute_at_to_store_at mutator;
+    ASSERT_TRUE(mutator.canMutate(call)) << c.from;
+    mutator.mutate(call);
+    ASSERT_EQ(calleeName(call), c.to) << c.from;
+  }
+}
+
+TEST(HalideScheduleReplacement, storeAtToComputeAt) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(f.declare(kStoreAtVar));
+
+  Halide_store_at_to_compute_at mutator;
+  ASSERT_TRUE(mutator.canMutate(call));
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kComputeAtVar);
+}
+
+/// GeneratorOutputBase has its own templated compute_at forwarder. Its mangled
+/// name carries a different class token, so the Func mapping must not touch it.
+TEST(HalideScheduleReplacement, ignoresGeneratorOutputBaseForwarder) {
+  HalideIRFixture f;
+  auto *call = f.makeCall(
+      f.declare("_ZN6Halide8Internal19GeneratorOutputBase10compute_atIJRNS_14GeneratorParamINS_9Loop"
+                "LevelEEEEEEvDpOT_"));
+
+  Halide_compute_at_to_store_at mutator;
+  ASSERT_FALSE(mutator.canMutate(call));
 }

@@ -100,6 +100,74 @@ public:
   explicit Halide_DivToSub() : HalideReplacement({{"Halidedv", "Halidemi"}}) {}
 };
 
+/// Schedule-directive swaps.
+///
+/// vectorize/unroll/parallel share one signature per arity, and Halide defines
+/// the full 2x2 of {Func, Stage} x {1-arg, 3-arg} for all three. Matching the
+/// mangled method token together with its first parameter
+/// ("9vectorizeERKNS_9VarOrRVarE") therefore covers all four overloads of a
+/// directive in a single mapping: the 3-arg name merely continues past the
+/// matched prefix with RKNS_4ExprENS_12TailStrategyE, which the rewrite leaves
+/// untouched. The class token (4Func / 5Stage) is likewise left alone, so the
+/// substituted callee always has the same FunctionType as the original.
+///
+/// Unlike the arithmetic operators these tokens carry an Itanium length prefix
+/// and differ in length (9vectorize / 6unroll / 8parallel), so the rewrite is
+/// not length-preserving. Verified names: mull-ps/docs/halide-mangled-names.md.
+class Halide_vectorize_to_unroll : public HalideReplacement {
+public:
+  explicit Halide_vectorize_to_unroll()
+      : HalideReplacement({ { "9vectorizeERKNS_9VarOrRVarE", "6unrollERKNS_9VarOrRVarE" } }) {}
+};
+
+class Halide_vectorize_to_parallel : public HalideReplacement {
+public:
+  explicit Halide_vectorize_to_parallel()
+      : HalideReplacement({ { "9vectorizeERKNS_9VarOrRVarE", "8parallelERKNS_9VarOrRVarE" } }) {}
+};
+
+class Halide_unroll_to_vectorize : public HalideReplacement {
+public:
+  explicit Halide_unroll_to_vectorize()
+      : HalideReplacement({ { "6unrollERKNS_9VarOrRVarE", "9vectorizeERKNS_9VarOrRVarE" } }) {}
+};
+
+class Halide_unroll_to_parallel : public HalideReplacement {
+public:
+  explicit Halide_unroll_to_parallel()
+      : HalideReplacement({ { "6unrollERKNS_9VarOrRVarE", "8parallelERKNS_9VarOrRVarE" } }) {}
+};
+
+class Halide_parallel_to_vectorize : public HalideReplacement {
+public:
+  explicit Halide_parallel_to_vectorize()
+      : HalideReplacement({ { "8parallelERKNS_9VarOrRVarE", "9vectorizeERKNS_9VarOrRVarE" } }) {}
+};
+
+class Halide_parallel_to_unroll : public HalideReplacement {
+public:
+  explicit Halide_parallel_to_unroll()
+      : HalideReplacement({ { "8parallelERKNS_9VarOrRVarE", "6unrollERKNS_9VarOrRVarE" } }) {}
+};
+
+/// compute_at/store_at granularity swaps.
+///
+/// Halide defines both for the same three parameter lists -- (LoopLevel),
+/// (Func const &, Var const &) and (Func const &, RVar const &) -- so matching
+/// the class and method tokens alone covers all three without synthesising a
+/// name that does not exist.
+class Halide_compute_at_to_store_at : public HalideReplacement {
+public:
+  explicit Halide_compute_at_to_store_at()
+      : HalideReplacement({ { "4Func10compute_at", "4Func8store_at" } }) {}
+};
+
+class Halide_store_at_to_compute_at : public HalideReplacement {
+public:
+  explicit Halide_store_at_to_compute_at()
+      : HalideReplacement({ { "4Func8store_at", "4Func10compute_at" } }) {}
+};
+
 class Halide_add_assign_to_sub_assign : public HalideReplacement {
 public:
   explicit Halide_add_assign_to_sub_assign() : HalideReplacement({
