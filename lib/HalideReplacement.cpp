@@ -109,11 +109,26 @@ void HalideReplacement::mutate(llvm::Instruction *instruction) {
 
   /// The sibling operator is frequently absent: a translation unit that only
   /// ever writes `a + b` never references Halide's operator-, so there is
-  /// nothing in the module to redirect to. Declaring it is sound -- the two
-  /// overloads share a signature by construction, and the definition is
-  /// resolved from libHalide at link time.
+  /// nothing in the module to redirect to.
+  ///
+  /// Declaring it is only sound when the original callee is itself an external
+  /// declaration. Then both names resolve out of the same library at link
+  /// time, and the two overloads share a signature by construction.
+  ///
+  /// When the callee is *defined* in this module it is a template
+  /// instantiation the compiler emitted linkonce_odr -- Halide's operator
+  /// overloads are templated over their operand types, so `x * s_sigma` with a
+  /// Var and a GeneratorParam<int> instantiates
+  /// operator*<Var, GeneratorParam<int>> right here. The sibling would have to
+  /// be instantiated too, and nothing in the program does that, so emitting a
+  /// bare declaration for it yields an undefined reference that fails the
+  /// link of the whole instrumented binary -- taking every other mutant in it
+  /// down as well. Skip instead.
   llvm::Function *newFunction = module->getFunction(newFunctionName);
   if (newFunction == nullptr) {
+    if (!callee->isDeclaration()) {
+      return;
+    }
     llvm::FunctionCallee inserted = module->getOrInsertFunction(newFunctionName, calleeType);
     newFunction = llvm::dyn_cast<llvm::Function>(inserted.getCallee());
   }
@@ -124,6 +139,13 @@ void HalideReplacement::mutate(llvm::Instruction *instruction) {
   /// CallBase::setCalledFunction asserts that the return type is unchanged, so
   /// a name collision against an unrelated symbol must not be substituted.
   if (newFunction->getFunctionType() != calleeType) {
+    return;
+  }
+
+  /// Same hazard from the other direction: the sibling is present but only as
+  /// a declaration, while the original is defined here. Nothing provides a
+  /// body for the sibling either, so redirecting to it would not link.
+  if (newFunction->isDeclaration() && !callee->isDeclaration()) {
     return;
   }
 

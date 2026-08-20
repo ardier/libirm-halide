@@ -92,6 +92,19 @@ struct HalideIRFixture {
                                   module);
   }
 
+  /// A template instantiation the compiler emitted into this TU: linkonce_odr
+  /// with a body, as opposed to an external declaration resolved from
+  /// libHalide at link time.
+  llvm::Function *define(const char *name, llvm::FunctionType *type = nullptr) {
+    auto *fn = llvm::Function::Create(type ? type : halideOpType,
+                                      llvm::Function::LinkOnceODRLinkage,
+                                      name,
+                                      module);
+    auto *bb = llvm::BasicBlock::Create(context, "entry", fn);
+    llvm::ReturnInst::Create(context, bb);
+    return fn;
+  }
+
   /// Three undef pointer arguments: sret slot, lhs, rhs.
   std::vector<llvm::Value *> args() {
     auto *ptrTy = llvm::Type::getInt8PtrTy(context);
@@ -458,4 +471,84 @@ TEST(HalideScheduleReplacement, ignoresGeneratorOutputBaseForwarder) {
 
   Halide_compute_at_to_store_at mutator;
   ASSERT_FALSE(mutator.canMutate(call));
+}
+
+
+// ---------------------------------------------------------------------------
+// Link safety of the getOrInsertFunction fallback
+// ---------------------------------------------------------------------------
+
+/// Halide's operator overloads are templated over their operand types, so
+/// `x * s_sigma` with a Var and a GeneratorParam<int> instantiates
+/// operator*<Var, GeneratorParam<int>> into the translation unit itself rather
+/// than calling into libHalide.
+static const char *kTemplatedMul =
+    "_ZN6HalidemlINS_3VarEiEEDTmlfp_cvT__EERKS1_RKNS_14GeneratorParamIT0_EE";
+static const char *kTemplatedSub =
+    "_ZN6HalidemiINS_3VarEiEEDTmlfp_cvT__EERKS1_RKNS_14GeneratorParamIT0_EE";
+
+/// Regression: synthesising a declaration for the sibling of a locally-defined
+/// template instantiation produces an undefined reference. Nothing in the
+/// program instantiates the sibling, so the link of the whole instrumented
+/// binary fails -- taking every other mutant in it down too. This is not a
+/// hypothetical: it broke apps/bilateral_grid outright.
+TEST(HalideReplacement, doesNotDeclareSiblingOfLocallyDefinedTemplate) {
+  HalideIRFixture f;
+  auto *mul = f.define(kTemplatedMul);
+  auto *call = f.makeCall(mul);
+
+  ASSERT_FALSE(mul->isDeclaration());
+  ASSERT_EQ(f.module.getFunction(kTemplatedSub), nullptr);
+
+  Halide_MulToSub mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kTemplatedMul) << "callee must be left alone";
+  ASSERT_EQ(f.module.getFunction(kTemplatedSub), nullptr)
+      << "must not emit a declaration nothing defines";
+}
+
+/// The same hazard from the other side: the sibling is present but only as a
+/// declaration, while the original is defined here. Nothing provides a body
+/// for the sibling either.
+TEST(HalideReplacement, doesNotRedirectToDeclarationOnlySibling) {
+  HalideIRFixture f;
+  auto *mul = f.define(kTemplatedMul);
+  f.declare(kTemplatedSub);
+  auto *call = f.makeCall(mul);
+
+  Halide_MulToSub mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kTemplatedMul);
+}
+
+/// When both instantiations happen to be present with bodies, the swap is
+/// sound and must still happen.
+TEST(HalideReplacement, redirectsBetweenTwoLocallyDefinedTemplates) {
+  HalideIRFixture f;
+  auto *mul = f.define(kTemplatedMul);
+  f.define(kTemplatedSub);
+  auto *call = f.makeCall(mul);
+
+  Halide_MulToSub mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kTemplatedSub);
+}
+
+/// The common case must keep working: a non-templated operator is an external
+/// declaration resolved from libHalide, so its sibling is too.
+TEST(HalideReplacement, stillDeclaresSiblingOfExternalCallee) {
+  HalideIRFixture f;
+  auto *add = f.declare(kHalideAdd);
+  auto *call = f.makeCall(add);
+
+  ASSERT_TRUE(add->isDeclaration());
+
+  Halide_AddToSub mutator;
+  mutator.mutate(call);
+
+  ASSERT_EQ(calleeName(call), kHalideSub);
+  ASSERT_NE(f.module.getFunction(kHalideSub), nullptr);
 }
