@@ -204,7 +204,32 @@ bool HalideReplacement::canMutate(llvm::Instruction *instruction) {
   }
 
   std::string newFunctionName;
-  return findMapping(callee->getName(), mappings, newFunctionName);
+  if (!findMapping(callee->getName(), mappings, newFunctionName)) {
+    return false;
+  }
+
+  /// EXPERIMENTAL (wip-q-canmutate-fix, validation spike, not the shipped
+  /// behaviour): mirror mutate()'s three link-safety checks here, read-only,
+  /// so an inapplicable point is never reported as a mutation point in the
+  /// first place. See mutate() for what each check protects against; this is
+  /// intentionally a query only -- it must never call getOrInsertFunction,
+  /// which would mutate the module during the search phase.
+  llvm::Module *module = callee->getParent();
+  if (module == nullptr) {
+    return false;
+  }
+  llvm::FunctionType *calleeType = callee->getFunctionType();
+  llvm::Function *newFunction = module->getFunction(newFunctionName);
+  if (newFunction == nullptr) {
+    return callee->isDeclaration();
+  }
+  if (newFunction->getFunctionType() != calleeType) {
+    return false;
+  }
+  if (newFunction->isDeclaration() && !callee->isDeclaration()) {
+    return false;
+  }
+  return true;
 }
 
 void HalideReplacement::mutate(llvm::Instruction *instruction) {
