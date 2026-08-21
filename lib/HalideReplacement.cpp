@@ -16,6 +16,7 @@
 
 #include "irm/Mutations/HalideReplacement.h"
 #include <cassert>
+#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/DebugLoc.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
