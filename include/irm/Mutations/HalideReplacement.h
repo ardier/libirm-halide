@@ -168,14 +168,28 @@ public:
       : HalideReplacement({ { "4Func8store_at", "4Func10compute_at" } }) {}
 };
 
-class Halide_add_assign_to_sub_assign : public HalideReplacement {
-public:
-  explicit Halide_add_assign_to_sub_assign() : HalideReplacement({
-    {"_ZN6Halide9float16_tpL", "_ZN6Halide9float16_tmi"},
-  {"_ZN6Halide10bfloat16_tpL", "_ZN6Halide10bfloat16_tmI"},
-  {"_ZN6HalidepIERNS_4Expr", "_ZN6HalidemIERNS_4Expr"},
-  {"_ZN6Halide19FuncTupleElementRefpLERKNS_4Expr", "_ZN6Halide19FuncTupleElementRefmIERKNS_4Expr"},
-  {"_ZN6Halide7FuncRefpLE", "_ZN6Halide7FuncRefmI"}}) {}
-};
+/// Operators generated from libHalide's symbol table -- relational, logical,
+/// bitwise, remainder, compound-assignment, unary and min/max swaps.
+///
+/// Unlike the hand-written classes above, which match a bare token such as
+/// "Halidepl" and so cover a whole overload set at once, these carry fully
+/// qualified mangled names on both sides of every mapping. That is deliberate:
+/// several of these operator families are not uniformly overloaded. Halide
+/// declares operator>= over (Expr const &, int) while operator< takes
+/// (Expr, int), and operator<< has eleven std::ostream overloads that
+/// operator>> does not. A token-level swap would silently produce names for
+/// overloads that do not exist.
+///
+/// See HalideOperators.def for how the mappings are derived and why the
+/// parameter encoding must match on both sides.
+#define HALIDE_IR_OPERATOR_BEGIN(Name)                                                             \
+  class Name : public HalideReplacement {                                                          \
+  public:                                                                                          \
+    explicit Name() : HalideReplacement({
+#define HALIDE_IR_MAPPING(From, To) { From, To },
+#define HALIDE_IR_OPERATOR_END(Name)                                                               \
+    }) {}                                                                                          \
+  };
+#include "irm/Mutations/HalideOperators.def"
 
 } // namespace irm

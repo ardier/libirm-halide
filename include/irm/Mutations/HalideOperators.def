@@ -1,0 +1,245 @@
+//
+//  Copyright 2019 Mull Project
+//
+//  Licensed under the Apache License, Version 2.0 (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+// X-macro list of Halide mangled-name swap operators.
+//
+// Every mapping below was derived from libHalide's own symbol table, not
+// written by hand. A swap is emitted only for parameter encodings where BOTH
+// overloads exist, so the two names differ ONLY in the mangled operator token.
+//
+// That invariant is load-bearing. HalideReplacement falls back to
+// Module::getOrInsertFunction when the target is absent from the module, and
+// the linker resolves purely by name -- so a mapping between two different
+// parameter encodings (a by-value Halide::Expr against a const Expr &, say)
+// would link cleanly and then pass arguments under the wrong ABI. Requiring an
+// identical suffix makes that class of bug unrepresentable.
+//
+// Regenerate with mull-ps/scripts/gen_halide_operators.py.
+//
+// HALIDE_IR_OPERATOR_BEGIN(Name)
+// HALIDE_IR_MAPPING(from_mangled, to_mangled)
+// HALIDE_IR_OPERATOR_END(Name)
+
+#ifndef HALIDE_IR_OPERATOR_BEGIN
+#define HALIDE_IR_OPERATOR_BEGIN(Name)
+#endif
+#ifndef HALIDE_IR_MAPPING
+#define HALIDE_IR_MAPPING(From, To)
+#endif
+#ifndef HALIDE_IR_OPERATOR_END
+#define HALIDE_IR_OPERATOR_END(Name)
+#endif
+
+/// < to >=
+HALIDE_IR_OPERATOR_BEGIN(Halide_lt_to_ge)
+HALIDE_IR_MAPPING("_ZN6HalideltENS_4ExprES0_", "_ZN6HalidegeENS_4ExprES0_")
+HALIDE_IR_OPERATOR_END(Halide_lt_to_ge)
+
+/// < to <=
+HALIDE_IR_OPERATOR_BEGIN(Halide_lt_to_le)
+HALIDE_IR_MAPPING("_ZN6HalideltENS_4ExprES0_", "_ZN6HalideleENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideltENS_4ExprEi", "_ZN6HalideleENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideltEiNS_4ExprE", "_ZN6HalideleEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_lt_to_le)
+
+/// <= to >
+HALIDE_IR_OPERATOR_BEGIN(Halide_le_to_gt)
+HALIDE_IR_MAPPING("_ZN6HalideleENS_4ExprES0_", "_ZN6HalidegtENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideleENS_4ExprEi", "_ZN6HalidegtENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideleEiNS_4ExprE", "_ZN6HalidegtEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_le_to_gt)
+
+/// <= to <
+HALIDE_IR_OPERATOR_BEGIN(Halide_le_to_lt)
+HALIDE_IR_MAPPING("_ZN6HalideleENS_4ExprES0_", "_ZN6HalideltENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideleENS_4ExprEi", "_ZN6HalideltENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideleEiNS_4ExprE", "_ZN6HalideltEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_le_to_lt)
+
+/// > to >=
+HALIDE_IR_OPERATOR_BEGIN(Halide_gt_to_ge)
+HALIDE_IR_MAPPING("_ZN6HalidegtENS_4ExprES0_", "_ZN6HalidegeENS_4ExprES0_")
+HALIDE_IR_OPERATOR_END(Halide_gt_to_ge)
+
+/// > to <=
+HALIDE_IR_OPERATOR_BEGIN(Halide_gt_to_le)
+HALIDE_IR_MAPPING("_ZN6HalidegtENS_4ExprES0_", "_ZN6HalideleENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalidegtENS_4ExprEi", "_ZN6HalideleENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalidegtEiNS_4ExprE", "_ZN6HalideleEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_gt_to_le)
+
+/// >= to >
+HALIDE_IR_OPERATOR_BEGIN(Halide_ge_to_gt)
+HALIDE_IR_MAPPING("_ZN6HalidegeENS_4ExprES0_", "_ZN6HalidegtENS_4ExprES0_")
+HALIDE_IR_OPERATOR_END(Halide_ge_to_gt)
+
+/// >= to <
+HALIDE_IR_OPERATOR_BEGIN(Halide_ge_to_lt)
+HALIDE_IR_MAPPING("_ZN6HalidegeENS_4ExprES0_", "_ZN6HalideltENS_4ExprES0_")
+HALIDE_IR_OPERATOR_END(Halide_ge_to_lt)
+
+/// == to !=
+HALIDE_IR_OPERATOR_BEGIN(Halide_eq_to_ne)
+HALIDE_IR_MAPPING("_ZN6HalideeqENS_4ExprES0_", "_ZN6HalideneENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideeqENS_4ExprEi", "_ZN6HalideneENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideeqEiNS_4ExprE", "_ZN6HalideneEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_eq_to_ne)
+
+/// != to ==
+HALIDE_IR_OPERATOR_BEGIN(Halide_ne_to_eq)
+HALIDE_IR_MAPPING("_ZN6HalideneENS_4ExprES0_", "_ZN6HalideeqENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideneENS_4ExprEi", "_ZN6HalideeqENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideneEiNS_4ExprE", "_ZN6HalideeqEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_ne_to_eq)
+
+/// && to ||
+HALIDE_IR_OPERATOR_BEGIN(Halide_logical_and_to_or)
+HALIDE_IR_MAPPING("_ZN6HalideaaENS_4ExprES0_", "_ZN6HalideooENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideaaENS_4ExprEb", "_ZN6HalideooENS_4ExprEb")
+HALIDE_IR_MAPPING("_ZN6HalideaaEbNS_4ExprE", "_ZN6HalideooEbNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_logical_and_to_or)
+
+/// || to &&
+HALIDE_IR_OPERATOR_BEGIN(Halide_logical_or_to_and)
+HALIDE_IR_MAPPING("_ZN6HalideooENS_4ExprES0_", "_ZN6HalideaaENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideooENS_4ExprEb", "_ZN6HalideaaENS_4ExprEb")
+HALIDE_IR_MAPPING("_ZN6HalideooEbNS_4ExprE", "_ZN6HalideaaEbNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_logical_or_to_and)
+
+/// & to |
+HALIDE_IR_OPERATOR_BEGIN(Halide_and_to_or)
+HALIDE_IR_MAPPING("_ZN6HalideanENS_4ExprES0_", "_ZN6HalideorENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideanENS_4ExprEi", "_ZN6HalideorENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideanEiNS_4ExprE", "_ZN6HalideorEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_and_to_or)
+
+/// | to &
+HALIDE_IR_OPERATOR_BEGIN(Halide_or_to_and)
+HALIDE_IR_MAPPING("_ZN6HalideorENS_4ExprES0_", "_ZN6HalideanENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideorENS_4ExprEi", "_ZN6HalideanENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideorEiNS_4ExprE", "_ZN6HalideanEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_or_to_and)
+
+/// ^ to |
+HALIDE_IR_OPERATOR_BEGIN(Halide_xor_to_or)
+HALIDE_IR_MAPPING("_ZN6HalideeoENS_4ExprES0_", "_ZN6HalideorENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalideeoENS_4ExprEi", "_ZN6HalideorENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalideeoEiNS_4ExprE", "_ZN6HalideorEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_xor_to_or)
+
+/// << to >>
+HALIDE_IR_OPERATOR_BEGIN(Halide_lshift_to_rshift)
+HALIDE_IR_MAPPING("_ZN6HalidelsENS_4ExprES0_", "_ZN6HalidersENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalidelsENS_4ExprEi", "_ZN6HalidersENS_4ExprEi")
+HALIDE_IR_OPERATOR_END(Halide_lshift_to_rshift)
+
+/// >> to <<
+HALIDE_IR_OPERATOR_BEGIN(Halide_rshift_to_lshift)
+HALIDE_IR_MAPPING("_ZN6HalidersENS_4ExprES0_", "_ZN6HalidelsENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalidersENS_4ExprEi", "_ZN6HalidelsENS_4ExprEi")
+HALIDE_IR_OPERATOR_END(Halide_rshift_to_lshift)
+
+/// % to /
+HALIDE_IR_OPERATOR_BEGIN(Halide_rem_to_div)
+HALIDE_IR_MAPPING("_ZN6HalidermENS_4ExprES0_", "_ZN6HalidedvENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6HalidermENS_4ExprEi", "_ZN6HalidedvENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6HalidermEiNS_4ExprE", "_ZN6HalidedvEiNS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide8InternalrmERKNS0_16ModulusRemainderES3_", "_ZN6Halide8InternaldvERKNS0_16ModulusRemainderES3_")
+HALIDE_IR_MAPPING("_ZN6Halide8InternalrmERKNS0_16ModulusRemainderEl", "_ZN6Halide8InternaldvERKNS0_16ModulusRemainderEl")
+HALIDE_IR_OPERATOR_END(Halide_rem_to_div)
+
+/// += to -=
+HALIDE_IR_OPERATOR_BEGIN(Halide_add_assign_to_sub_assign)
+HALIDE_IR_MAPPING("_ZN6HalidepLERNS_4ExprES0_", "_ZN6HalidemIERNS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6Halide19FuncTupleElementRefpLERKNS_4ExprE", "_ZN6Halide19FuncTupleElementRefmIERKNS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefpLENS_4ExprE", "_ZN6Halide7FuncRefmIENS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefpLERKNS_5TupleE", "_ZN6Halide7FuncRefmIERKNS_5TupleE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefpLERKS0_", "_ZN6Halide7FuncRefmIERKS0_")
+HALIDE_IR_OPERATOR_END(Halide_add_assign_to_sub_assign)
+
+/// -= to +=
+HALIDE_IR_OPERATOR_BEGIN(Halide_sub_assign_to_add_assign)
+HALIDE_IR_MAPPING("_ZN6HalidemIERNS_4ExprES0_", "_ZN6HalidepLERNS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6Halide19FuncTupleElementRefmIERKNS_4ExprE", "_ZN6Halide19FuncTupleElementRefpLERKNS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefmIENS_4ExprE", "_ZN6Halide7FuncRefpLENS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefmIERKNS_5TupleE", "_ZN6Halide7FuncRefpLERKNS_5TupleE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefmIERKS0_", "_ZN6Halide7FuncRefpLERKS0_")
+HALIDE_IR_OPERATOR_END(Halide_sub_assign_to_add_assign)
+
+/// *= to /=
+HALIDE_IR_OPERATOR_BEGIN(Halide_mul_assign_to_div_assign)
+HALIDE_IR_MAPPING("_ZN6HalidemLERNS_4ExprES0_", "_ZN6HalidedVERNS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6Halide19FuncTupleElementRefmLERKNS_4ExprE", "_ZN6Halide19FuncTupleElementRefdVERKNS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefmLENS_4ExprE", "_ZN6Halide7FuncRefdVENS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefmLERKNS_5TupleE", "_ZN6Halide7FuncRefdVERKNS_5TupleE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefmLERKS0_", "_ZN6Halide7FuncRefdVERKS0_")
+HALIDE_IR_OPERATOR_END(Halide_mul_assign_to_div_assign)
+
+/// /= to *=
+HALIDE_IR_OPERATOR_BEGIN(Halide_div_assign_to_mul_assign)
+HALIDE_IR_MAPPING("_ZN6HalidedVERNS_4ExprES0_", "_ZN6HalidemLERNS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6Halide19FuncTupleElementRefdVERKNS_4ExprE", "_ZN6Halide19FuncTupleElementRefmLERKNS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefdVENS_4ExprE", "_ZN6Halide7FuncRefmLENS_4ExprE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefdVERKNS_5TupleE", "_ZN6Halide7FuncRefmLERKNS_5TupleE")
+HALIDE_IR_MAPPING("_ZN6Halide7FuncRefdVERKS0_", "_ZN6Halide7FuncRefmLERKS0_")
+HALIDE_IR_OPERATOR_END(Halide_div_assign_to_mul_assign)
+
+/// ! to unary -
+HALIDE_IR_OPERATOR_BEGIN(Halide_not_to_negate)
+HALIDE_IR_MAPPING("_ZN6HalidentENS_4ExprE", "_ZN6HalidengENS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_not_to_negate)
+
+/// ! to ~
+HALIDE_IR_OPERATOR_BEGIN(Halide_not_to_bitwise_not)
+HALIDE_IR_MAPPING("_ZN6HalidentENS_4ExprE", "_ZN6HalidecoENS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_not_to_bitwise_not)
+
+/// unary - to !
+HALIDE_IR_OPERATOR_BEGIN(Halide_negate_to_not)
+HALIDE_IR_MAPPING("_ZN6HalidengENS_4ExprE", "_ZN6HalidentENS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_negate_to_not)
+
+/// unary - to ~
+HALIDE_IR_OPERATOR_BEGIN(Halide_negate_to_bitwise_not)
+HALIDE_IR_MAPPING("_ZN6HalidengENS_4ExprE", "_ZN6HalidecoENS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_negate_to_bitwise_not)
+
+/// ~ to !
+HALIDE_IR_OPERATOR_BEGIN(Halide_bitwise_not_to_not)
+HALIDE_IR_MAPPING("_ZN6HalidecoENS_4ExprE", "_ZN6HalidentENS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_bitwise_not_to_not)
+
+/// ~ to unary -
+HALIDE_IR_OPERATOR_BEGIN(Halide_bitwise_not_to_negate)
+HALIDE_IR_MAPPING("_ZN6HalidecoENS_4ExprE", "_ZN6HalidengENS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_bitwise_not_to_negate)
+
+/// min to max
+HALIDE_IR_OPERATOR_BEGIN(Halide_min_to_max)
+HALIDE_IR_MAPPING("_ZN6Halide3minENS_4ExprES0_", "_ZN6Halide3maxENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6Halide3minENS_4ExprEi", "_ZN6Halide3maxENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6Halide3minEiNS_4ExprE", "_ZN6Halide3maxEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_min_to_max)
+
+/// max to min
+HALIDE_IR_OPERATOR_BEGIN(Halide_max_to_min)
+HALIDE_IR_MAPPING("_ZN6Halide3maxENS_4ExprES0_", "_ZN6Halide3minENS_4ExprES0_")
+HALIDE_IR_MAPPING("_ZN6Halide3maxENS_4ExprEi", "_ZN6Halide3minENS_4ExprEi")
+HALIDE_IR_MAPPING("_ZN6Halide3maxEiNS_4ExprE", "_ZN6Halide3minEiNS_4ExprE")
+HALIDE_IR_OPERATOR_END(Halide_max_to_min)
+#undef HALIDE_IR_OPERATOR_BEGIN
+#undef HALIDE_IR_MAPPING
+#undef HALIDE_IR_OPERATOR_END
