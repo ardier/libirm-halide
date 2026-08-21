@@ -16,14 +16,137 @@
 
 #include "irm/Mutations/HalideReplacement.h"
 #include <cassert>
+#include <llvm/IR/DebugLoc.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instruction.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Support/raw_ostream.h>
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cxxabi.h>
+#include <memory>
 #include <string>
 
 using namespace irm;
+
+/// Diagnostics for HalideReplacement::mutate()'s four bail-out paths.
+///
+/// canMutate() only checks that the callee's mangled name matches a mapping;
+/// mutate() additionally requires the sibling to be resolvable and
+/// link-safe, and silently does nothing when it is not. That asymmetry means
+/// Mull can embed and report a mutation point that mutate() then never
+/// applies, and the pipeline's own "equivalent" classification (emitted
+/// .stmt byte-identical to baseline) cannot tell that case apart from a
+/// mutation that really was applied and really had no observable effect.
+///
+/// This block only counts and (optionally) logs which of the four paths
+/// fired; it changes no control flow anywhere in canMutate() or mutate().
+/// Enabled by setting IRM_HALIDE_MUTATE_STATS in the environment -- with it
+/// unset, the only added cost is one getenv() per process and a few
+/// relaxed-atomic increments per mutate() call.
+namespace {
+
+enum class MutateOutcome {
+  Applied,
+  SkipNoCallee,        // path 1: not a direct call, or an indirect/bitcast callee
+  SkipNoModule,         // defensive: callee has no parent module
+  SkipSiblingAbsentLocal, // path 2: sibling missing and callee is a local definition
+  SkipTypeMismatch,      // path 3: sibling exists under an unrelated signature
+  SkipSiblingBodyless,   // path 4: sibling is a bodyless declaration, callee is defined here
+  kCount,
+};
+
+constexpr std::array<const char *, static_cast<size_t>(MutateOutcome::kCount)> kOutcomeNames = {
+    "applied",
+    "skip_no_callee",
+    "skip_no_module",
+    "skip_sibling_absent_local",
+    "skip_type_mismatch",
+    "skip_sibling_bodyless",
+};
+
+bool statsEnabled() {
+  static const bool enabled = std::getenv("IRM_HALIDE_MUTATE_STATS") != nullptr;
+  return enabled;
+}
+
+bool perEventLogEnabled() {
+  static const bool enabled = std::getenv("IRM_HALIDE_MUTATE_LOG") != nullptr;
+  return enabled;
+}
+
+/// RTTI class name of the concrete HalideReplacement subclass (e.g.
+/// "irm::Halide_AddToMul", or already-underscored names like
+/// "irm::Halide_vectorize_to_unroll" for the schedule/.def-generated
+/// operators) -- every mutator is its own subclass, so this identifies which
+/// one fired without threading an extra name parameter through ~40 trivial
+/// constructors.
+std::string mutatorLabel(const HalideReplacement &self) {
+  int status = 0;
+  std::unique_ptr<char, void (*)(void *)> demangled(
+      abi::__cxa_demangle(typeid(self).name(), nullptr, nullptr, &status), std::free);
+  if (status == 0 && demangled) {
+    return demangled.get();
+  }
+  return typeid(self).name();
+}
+
+std::string locationOf(llvm::Instruction *instruction) {
+  const llvm::DebugLoc &loc = instruction->getDebugLoc();
+  if (!loc) {
+    return "<no debug loc>";
+  }
+  std::string result;
+  llvm::raw_string_ostream os(result);
+  os << loc->getFilename() << ":" << loc.getLine() << ":" << loc.getCol();
+  return os.str();
+}
+
+struct HalideReplacementStats {
+  std::array<std::atomic<unsigned>, static_cast<size_t>(MutateOutcome::kCount)> counts{};
+
+  ~HalideReplacementStats() {
+    if (!statsEnabled()) {
+      return;
+    }
+    unsigned total = 0;
+    for (auto &c : counts) {
+      total += c.load(std::memory_order_relaxed);
+    }
+    fprintf(stderr, "[HalideReplacement] mutate() calls: total=%u\n", total);
+    for (size_t i = 0; i < kOutcomeNames.size(); ++i) {
+      fprintf(stderr, "[HalideReplacement]   %-28s %u\n", kOutcomeNames[i],
+              counts[i].load(std::memory_order_relaxed));
+    }
+  }
+};
+
+HalideReplacementStats &stats() {
+  static HalideReplacementStats s;
+  return s;
+}
+
+/// Records the outcome of one mutate() call: bumps the matching counter and,
+/// if IRM_HALIDE_MUTATE_LOG is set, prints one line naming the mutator, the
+/// mutation point's source location, and which of the four paths (or none)
+/// fired. Called exactly once per mutate() invocation, right before every
+/// return, so it cannot itself change which path is taken.
+void record(const HalideReplacement &self, llvm::Instruction *instruction, MutateOutcome outcome) {
+  if (!statsEnabled() && !perEventLogEnabled()) {
+    return;
+  }
+  stats().counts[static_cast<size_t>(outcome)].fetch_add(1, std::memory_order_relaxed);
+  if (perEventLogEnabled()) {
+    fprintf(stderr, "[HalideReplacement] %s at %s: %s\n", mutatorLabel(self).c_str(),
+            locationOf(instruction).c_str(), kOutcomeNames[static_cast<size_t>(outcome)]);
+  }
+}
+
+} // namespace
 
 /// Halide's operator overloads are matched by their Itanium-mangled names: the
 /// mangling of an operator is a fixed two-letter token (pl/mi/ml/dv) embedded
@@ -88,20 +211,26 @@ void HalideReplacement::mutate(llvm::Instruction *instruction) {
 
   auto *call = llvm::dyn_cast<llvm::CallBase>(instruction);
   if (call == nullptr) {
+    record(*this, instruction, MutateOutcome::SkipNoCallee);
     return;
   }
   llvm::Function *callee = call->getCalledFunction();
   if (callee == nullptr) {
+    record(*this, instruction, MutateOutcome::SkipNoCallee);
     return;
   }
 
   std::string newFunctionName;
   if (!findMapping(callee->getName(), mappings, newFunctionName)) {
+    /// canMutate() said no for the same reason; not one of the four bail-out
+    /// paths this instrumentation is measuring, and not reachable when
+    /// mutate() is only ever called on a point canMutate() approved.
     return;
   }
 
   llvm::Module *module = callee->getParent();
   if (module == nullptr) {
+    record(*this, instruction, MutateOutcome::SkipNoModule);
     return;
   }
 
@@ -127,18 +256,21 @@ void HalideReplacement::mutate(llvm::Instruction *instruction) {
   llvm::Function *newFunction = module->getFunction(newFunctionName);
   if (newFunction == nullptr) {
     if (!callee->isDeclaration()) {
+      record(*this, instruction, MutateOutcome::SkipSiblingAbsentLocal);
       return;
     }
     llvm::FunctionCallee inserted = module->getOrInsertFunction(newFunctionName, calleeType);
     newFunction = llvm::dyn_cast<llvm::Function>(inserted.getCallee());
   }
   if (newFunction == nullptr) {
+    record(*this, instruction, MutateOutcome::SkipSiblingAbsentLocal);
     return;
   }
 
   /// CallBase::setCalledFunction asserts that the return type is unchanged, so
   /// a name collision against an unrelated symbol must not be substituted.
   if (newFunction->getFunctionType() != calleeType) {
+    record(*this, instruction, MutateOutcome::SkipTypeMismatch);
     return;
   }
 
@@ -146,8 +278,10 @@ void HalideReplacement::mutate(llvm::Instruction *instruction) {
   /// a declaration, while the original is defined here. Nothing provides a
   /// body for the sibling either, so redirecting to it would not link.
   if (newFunction->isDeclaration() && !callee->isDeclaration()) {
+    record(*this, instruction, MutateOutcome::SkipSiblingBodyless);
     return;
   }
 
   call->setCalledFunction(newFunction);
+  record(*this, instruction, MutateOutcome::Applied);
 }
